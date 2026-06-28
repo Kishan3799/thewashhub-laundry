@@ -22,8 +22,8 @@ import FooterCTA from '@/components/FooterCTA';
  * using the script in the README.
  */
 const TOTAL_FRAMES = 404;
-const FRAME_BASE_PATH = '/frames/scene';
-const FRAME_EXTENSION = '.png';
+const FRAME_BASE_PATH = '/frames-webp/scene';
+const FRAME_EXTENSION = '.webp';
 const FRAME_PADDING = 5; // scene00001 → 5 digits
 
 const STEP_SECTIONS = [

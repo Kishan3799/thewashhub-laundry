@@ -64,9 +64,13 @@ export default function VideoScrubber({
   const currentFrameRef = useRef(0);
   const [loadProgress, setLoadProgress] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
+  // Progressive loading: playable as soon as first ~15% of frames are ready
+  const [isPlayable, setIsPlayable] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [activeLabel, setActiveLabel] = useState('Pickup');
   const [showLabel, setShowLabel] = useState(false);
+  // Threshold to start playing before all frames are loaded
+  const PLAYABLE_THRESHOLD = 0.15;
 
   useEffect(() => {
     setIsMobile(window.innerWidth < 768);
@@ -99,33 +103,45 @@ export default function VideoScrubber({
     ctx.drawImage(img, ox, oy, sw, sh);
   }, []);
 
-  // Preload all frames
+  // Progressive preload: start playing after PLAYABLE_THRESHOLD, finish loading rest
   useEffect(() => {
     if (isMobile) return;
 
     const imgs: HTMLImageElement[] = new Array(totalFrames);
     let loaded = 0;
+    let playableTriggered = false;
 
-    const onLoad = () => {
+    const onLoad = (index: number) => {
       loaded++;
       const progress = Math.round((loaded / totalFrames) * 100);
       setLoadProgress(progress);
+
+      // Allow scrubbing as soon as PLAYABLE_THRESHOLD frames are ready
+      if (!playableTriggered && loaded >= Math.ceil(totalFrames * PLAYABLE_THRESHOLD)) {
+        playableTriggered = true;
+        setIsPlayable(true);
+        drawFrame(0);
+      }
+
       if (loaded === totalFrames) {
         setIsLoaded(true);
-        drawFrame(0);
       }
     };
 
+    framesRef.current = imgs;
+
     for (let i = 0; i < totalFrames; i++) {
       const img = new window.Image();
+      // Boost fetch priority for first 30 frames so they load first
+      if (i < 30) {
+        img.fetchPriority = 'high';
+      }
       img.src = `${frameBasePath}${padNumber(i + 1, framePadding)}${frameExtension}`;
-      img.onload = onLoad;
-      img.onerror = onLoad; // Count errors too so we don't hang
+      img.onload = () => onLoad(i);
+      img.onerror = () => onLoad(i); // Count errors too so we don't hang
       imgs[i] = img;
     }
-
-    framesRef.current = imgs;
-  }, [isMobile, totalFrames, frameBasePath, framePadding, frameExtension, drawFrame]);
+  }, [isMobile, totalFrames, frameBasePath, framePadding, frameExtension, drawFrame, PLAYABLE_THRESHOLD]);
 
   // Canvas resize
   useEffect(() => {
@@ -144,9 +160,9 @@ export default function VideoScrubber({
     return () => window.removeEventListener('resize', resize);
   }, [isMobile, isLoaded, drawFrame]);
 
-  // GSAP ScrollTrigger
+  // GSAP ScrollTrigger — activates as soon as frames are playable (not fully loaded)
   useEffect(() => {
-    if (isMobile || !isLoaded) return;
+    if (isMobile || !isPlayable) return;
 
     const container = containerRef.current;
     if (!container) return;
@@ -236,9 +252,9 @@ export default function VideoScrubber({
         className="sticky top-0 w-full overflow-hidden"
         style={{ height: '100vh' }}
       >
-        {/* Loading bar */}
+        {/* Loading bar — only shown until playable threshold is reached */}
         <AnimatePresence>
-          {!isLoaded && (
+          {!isPlayable && (
             <motion.div
               key="loader"
               exit={{ opacity: 0 }}
@@ -259,7 +275,7 @@ export default function VideoScrubber({
                 <motion.div
                   className="h-full rounded-full gradient-bg"
                   initial={{ width: '0%' }}
-                  animate={{ width: `${loadProgress}%` }}
+                  animate={{ width: `${Math.min(loadProgress / (PLAYABLE_THRESHOLD * 100) * 100, 100)}%` }}
                   transition={{ duration: 0.2, ease: 'linear' }}
                 />
               </div>
@@ -267,7 +283,7 @@ export default function VideoScrubber({
                 className="text-off-white/40 text-sm mt-3"
                 style={{ fontFamily: 'var(--font-inter)' }}
               >
-                {loadProgress}%
+                {Math.min(Math.round(loadProgress / PLAYABLE_THRESHOLD), 100)}%
               </p>
             </motion.div>
           )}
@@ -277,7 +293,7 @@ export default function VideoScrubber({
         <canvas
           ref={canvasRef}
           className="absolute inset-0 w-full h-full"
-          style={{ display: isLoaded ? 'block' : 'none' }}
+          style={{ display: isPlayable ? 'block' : 'none' }}
         />
 
         {/* Bottom fade overlay */}
@@ -300,7 +316,7 @@ export default function VideoScrubber({
 
         {/* Step label overlay */}
         <AnimatePresence mode="wait">
-          {isLoaded && showLabel && (
+          {isPlayable && showLabel && (
             <motion.div
               key={activeLabel}
               initial={{ opacity: 0, y: 20 }}
@@ -333,7 +349,7 @@ export default function VideoScrubber({
         </AnimatePresence>
 
         {/* Step labels legend — top right */}
-        {isLoaded && (
+        {isPlayable && (
           <div className="absolute top-24 right-8 z-20 hidden lg:flex flex-col gap-2">
             {STEP_LABELS.map(([, label]) => (
               <div
@@ -368,7 +384,7 @@ export default function VideoScrubber({
 
         {/* Scroll hint when loaded */}
         <AnimatePresence>
-          {isLoaded && !showLabel && (
+          {isPlayable && !showLabel && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

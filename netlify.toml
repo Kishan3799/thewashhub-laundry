@@ -1,0 +1,19 @@
+[[headers]]
+  # Long-term cache for all frame images (WebP) — they never change between deploys
+  for = "/frames-webp/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+    Content-Type = "image/webp"
+
+[[headers]]
+  # Cache original PNG frames too (if kept)
+  for = "/frames/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  # Standard HTML pages — no caching
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
